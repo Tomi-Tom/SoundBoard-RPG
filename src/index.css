@@ -51,6 +51,16 @@
   --font-body: 'Crimson Text', serif;
   --font-mono: ui-monospace, Consolas, monospace;
 
+  /* Room colors */
+  --room-tavern: #d4a843;
+  --room-dungeon: #7c3aed;
+  --room-forest: #059669;
+  --room-arena: #dc2626;
+  --room-port: #4fc3f7;
+  --room-forge: #d97706;
+  --room-temple: #b388ff;
+  --room-crypt: #6b7280;
+
   color-scheme: dark;
 }
 
@@ -61,6 +71,7 @@ body {
   color: var(--text);
   background: var(--bg-dark);
   min-height: 100vh;
+  padding-bottom: 70px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
