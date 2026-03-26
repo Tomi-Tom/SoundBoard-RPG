@@ -27,16 +27,17 @@ const FX_NAMES: Record<string, string> = {
   'fx-thunder': 'Tonnerre',
 };
 
+const fxSounds = getEffectsBarSounds();
+const fxSoundIds = fxSounds.map(s => s.id);
+
 export default function EffectsBar({
   activeSounds,
   loadStates,
   onToggleSound,
   onLoadSounds,
 }: EffectsBarProps) {
-  const fxSounds = getEffectsBarSounds();
-
   useEffect(() => {
-    onLoadSounds(fxSounds.map(s => s.id));
+    onLoadSounds(fxSoundIds);
   }, [onLoadSounds]);
 
   return (

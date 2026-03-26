@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { rooms } from '../data/rooms';
-import Room, { isoToPixel } from './Room';
+import Room from './Room';
+import { isoToPixel } from '../utils/iso';
 import Torch from './Torch';
 
 interface DungeonMapProps {

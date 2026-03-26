@@ -1,21 +1,10 @@
 import type { RoomDefinition } from '../types';
+import { isoToPixel } from '../utils/iso';
 
 interface RoomProps {
   room: RoomDefinition;
   isActive: boolean;
   onClick: (roomId: string) => void;
-}
-
-export function isoToPixel(
-  x: number,
-  y: number,
-  tileWidth = 160,
-  tileHeight = 80,
-): { px: number; py: number } {
-  return {
-    px: (x - y) * (tileWidth / 2),
-    py: (x + y) * (tileHeight / 2),
-  };
 }
 
 export default function Room({ room, isActive, onClick }: RoomProps) {
