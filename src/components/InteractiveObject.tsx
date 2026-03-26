@@ -1,4 +1,4 @@
-import { useState, useCallback, KeyboardEvent } from 'react';
+import { useState, useCallback, type KeyboardEvent } from 'react';
 import type { RoomObject, SoundLoadState } from '../types';
 import { soundMap } from '../data/sounds';
 

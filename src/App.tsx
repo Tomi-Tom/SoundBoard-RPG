@@ -1,10 +1,10 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import './App.css';
 import { useAudioEngine } from './hooks/useAudioEngine';
-import { rooms, roomMap } from './data/rooms';
+import { roomMap } from './data/rooms';
 import { soundMap } from './data/sounds';
 import DungeonMap from './components/DungeonMap';
-import RoomInterior from './components/RoomInterior';
+import { RoomInterior } from './components/RoomInterior';
 import EffectsBar from './components/EffectsBar';
 import MasterControls from './components/MasterControls';
 import type { ViewState } from './types';
