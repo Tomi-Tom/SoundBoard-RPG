@@ -18,33 +18,23 @@ export function useAudioEngine() {
   const [loadStates, setLoadStates] = useState<Record<string, SoundLoadState>>({});
   const [masterVolume, setMasterVol] = useState(0.8);
 
-  // Track oneshot auto-deactivate timers: soundId → timer handle
   const oneshotTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
   // Subscribe to engine load state changes
   useEffect(() => {
-    const unsub = onLoadStateChange((id, state) => {
+    return onLoadStateChange((id, state) => {
       setLoadStates(prev => ({ ...prev, [id]: state }));
     });
-    return unsub;
   }, []);
 
   const loadRoomSounds = useCallback(async (soundIds: string[]): Promise<void> => {
-    // Optimistically mark all as loading in local state
-    setLoadStates(prev => {
-      const updates: Record<string, SoundLoadState> = {};
-      for (const id of soundIds) {
-        if (!prev[id] || prev[id] === 'idle') {
-          updates[id] = 'loading';
-        }
-      }
-      return { ...prev, ...updates };
-    });
     await loadSounds(soundIds);
   }, []);
 
   const toggleSound = useCallback((id: string): void => {
-    if (getLoadState(id) !== 'ready') {
+    const state = getLoadState(id);
+    if (state !== 'ready') {
+      console.warn(`[useAudioEngine] Sound "${id}" not ready (state: ${state})`);
       return;
     }
 
@@ -55,34 +45,35 @@ export function useAudioEngine() {
         delete next[id];
         return next;
       });
-      // Cancel any pending oneshot timer
       if (oneshotTimers.current[id] !== undefined) {
         clearTimeout(oneshotTimers.current[id]);
         delete oneshotTimers.current[id];
       }
     } else {
-      const volume = activeSounds[id]?.volume ?? 0.8;
-      startSound(id, volume);
-      setActiveSounds(prev => ({ ...prev, [id]: { volume } }));
+      const volume = 0.7;
+      // startSound is async (resumes AudioContext + decodes on first play)
+      void startSound(id, volume).then(() => {
+        setActiveSounds(prev => ({ ...prev, [id]: { volume } }));
 
-      // For oneshots: auto-deactivate after 500ms
-      // (the engine cleans up the source via onended; we just update UI state)
-      const entry = soundMap.get(id);
-      if (entry?.type === 'oneshot') {
-        if (oneshotTimers.current[id] !== undefined) {
-          clearTimeout(oneshotTimers.current[id]);
+        const entry = soundMap.get(id);
+        if (entry?.type === 'oneshot') {
+          if (oneshotTimers.current[id] !== undefined) {
+            clearTimeout(oneshotTimers.current[id]);
+          }
+          oneshotTimers.current[id] = setTimeout(() => {
+            setActiveSounds(prev => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            });
+            delete oneshotTimers.current[id];
+          }, 500);
         }
-        oneshotTimers.current[id] = setTimeout(() => {
-          setActiveSounds(prev => {
-            const next = { ...prev };
-            delete next[id];
-            return next;
-          });
-          delete oneshotTimers.current[id];
-        }, 500);
-      }
+      }).catch(err => {
+        console.error(`[useAudioEngine] Failed to play "${id}":`, err);
+      });
     }
-  }, [activeSounds]);
+  }, []);
 
   const changeVolume = useCallback((id: string, volume: number): void => {
     setSoundVolume(id, volume);
@@ -99,7 +90,6 @@ export function useAudioEngine() {
 
   const stopAll = useCallback((): void => {
     stopAllSounds();
-    // Cancel all pending oneshot timers
     for (const id of Object.keys(oneshotTimers.current)) {
       clearTimeout(oneshotTimers.current[id]);
     }
@@ -107,7 +97,6 @@ export function useAudioEngine() {
     setActiveSounds({});
   }, []);
 
-  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       for (const id of Object.keys(oneshotTimers.current)) {

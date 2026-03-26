@@ -5,7 +5,9 @@ let audioContext: AudioContext | null = null;
 let masterGain: GainNode | null = null;
 let reverbNode: ConvolverNode | null = null;
 
-const bufferCache = new Map<string, AudioBuffer>();
+// Store raw ArrayBuffers — decode lazily when AudioContext is available via user gesture
+const rawBufferCache = new Map<string, ArrayBuffer>();
+const decodedBufferCache = new Map<string, AudioBuffer>();
 const loadStates = new Map<string, SoundLoadState>();
 const activeSounds = new Map<string, { source: AudioBufferSourceNode; gainNode: GainNode }>();
 
@@ -29,16 +31,20 @@ function setLoadState(id: string, state: SoundLoadState): void {
   }
 }
 
-// ─── Audio context + routing ─────────────────────────────────────────────────
+// ─── Audio context + routing (created on first user interaction) ─────────────
 
-function getAudioContext(): AudioContext {
+function ensureAudioContext(): AudioContext {
   if (!audioContext) {
     audioContext = new AudioContext();
   }
-  if (audioContext.state === 'suspended') {
-    void audioContext.resume();
-  }
   return audioContext;
+}
+
+async function resumeContext(): Promise<void> {
+  const ctx = ensureAudioContext();
+  if (ctx.state === 'suspended') {
+    await ctx.resume();
+  }
 }
 
 function createReverbIR(ctx: AudioContext): AudioBuffer {
@@ -58,32 +64,29 @@ function createReverbIR(ctx: AudioContext): AudioBuffer {
 }
 
 function getMasterGain(): GainNode {
-  const ctx = getAudioContext();
+  const ctx = ensureAudioContext();
   if (!masterGain) {
     masterGain = ctx.createGain();
     masterGain.gain.value = 0.8;
+    masterGain.connect(ctx.destination);
 
-    // Reverb node — created once, connected per-sound when entry.reverb is true
     reverbNode = ctx.createConvolver();
     reverbNode.buffer = createReverbIR(ctx);
     reverbNode.connect(ctx.destination);
-
-    // Master goes directly to destination (dry path)
-    masterGain.connect(ctx.destination);
   }
   return masterGain;
 }
 
-// ─── Loading ─────────────────────────────────────────────────────────────────
+// ─── Loading (fetch only — no AudioContext needed) ──────────────────────────
 
-async function loadSingle(id: string): Promise<void> {
+async function fetchSound(id: string): Promise<void> {
   const entry = soundMap.get(id);
   if (!entry) {
     setLoadState(id, 'error');
     return;
   }
 
-  if (bufferCache.has(id)) {
+  if (rawBufferCache.has(id) || decodedBufferCache.has(id)) {
     setLoadState(id, 'ready');
     return;
   }
@@ -107,49 +110,70 @@ async function loadSingle(id: string): Promise<void> {
     }
 
     const arrayBuffer = await response.arrayBuffer();
-    const ctx = getAudioContext();
-    const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-
-    bufferCache.set(id, audioBuffer);
+    rawBufferCache.set(id, arrayBuffer);
     setLoadState(id, 'ready');
   } catch (err) {
     clearTimeout(timeoutId);
-    console.warn(`[AudioEngine] Failed to load sound "${id}":`, err);
+    console.warn(`[AudioEngine] Failed to fetch "${id}":`, err);
     setLoadState(id, 'error');
   }
 }
 
 export async function loadSounds(ids: string[]): Promise<void> {
-  await Promise.allSettled(ids.map(id => loadSingle(id)));
+  await Promise.allSettled(ids.map(id => fetchSound(id)));
+}
+
+// Decode a raw buffer on demand (requires AudioContext from user gesture)
+async function getDecodedBuffer(id: string): Promise<AudioBuffer | null> {
+  if (decodedBufferCache.has(id)) {
+    return decodedBufferCache.get(id)!;
+  }
+
+  const raw = rawBufferCache.get(id);
+  if (!raw) {
+    return null;
+  }
+
+  try {
+    const ctx = ensureAudioContext();
+    // Must clone the ArrayBuffer because decodeAudioData detaches it
+    const clone = raw.slice(0);
+    const decoded = await ctx.decodeAudioData(clone);
+    decodedBufferCache.set(id, decoded);
+    return decoded;
+  } catch (err) {
+    console.warn(`[AudioEngine] Failed to decode "${id}":`, err);
+    setLoadState(id, 'error');
+    return null;
+  }
 }
 
 // ─── Playback ─────────────────────────────────────────────────────────────────
 
-export function startSound(id: string, volume: number): void {
+export async function startSound(id: string, volume: number): Promise<void> {
   stopSound(id);
 
-  const buffer = bufferCache.get(id);
+  // Resume AudioContext (must be in user gesture call stack)
+  await resumeContext();
+
+  const buffer = await getDecodedBuffer(id);
   if (!buffer) {
-    console.warn(`[AudioEngine] Buffer not ready for "${id}"`);
+    console.warn(`[AudioEngine] No buffer for "${id}"`);
     return;
   }
 
   const entry = soundMap.get(id);
-  if (!entry) {
-    return;
-  }
+  if (!entry) return;
 
-  const ctx = getAudioContext();
+  const ctx = ensureAudioContext();
   const master = getMasterGain();
 
   const gainNode = ctx.createGain();
   gainNode.gain.setValueAtTime(0, ctx.currentTime);
   gainNode.gain.linearRampToValueAtTime(volume, ctx.currentTime + FADE_TIME);
 
-  // Dry path: gainNode → masterGain → destination
   gainNode.connect(master);
 
-  // Wet path (per-sound reverb): gainNode → wetGain → reverbNode → destination
   if (entry.reverb && reverbNode) {
     const wetGain = ctx.createGain();
     wetGain.gain.value = 0.15;
@@ -165,7 +189,7 @@ export function startSound(id: string, volume: number): void {
   if (entry.type === 'oneshot') {
     source.onended = () => {
       activeSounds.delete(id);
-      try { gainNode.disconnect(); } catch { /* already disconnected */ }
+      try { gainNode.disconnect(); } catch { /* ok */ }
     };
   }
 
@@ -179,8 +203,8 @@ export function stopSound(id: string): void {
 
   activeSounds.delete(id);
 
-  const ctx = getAudioContext();
   try {
+    const ctx = ensureAudioContext();
     entry.gainNode.gain.cancelScheduledValues(ctx.currentTime);
     entry.gainNode.gain.setValueAtTime(entry.gainNode.gain.value, ctx.currentTime);
     entry.gainNode.gain.linearRampToValueAtTime(0, ctx.currentTime + FADE_TIME);
@@ -189,22 +213,22 @@ export function stopSound(id: string): void {
   }
 
   setTimeout(() => {
-    try { entry.source.stop(); } catch { /* already stopped */ }
-    try { entry.gainNode.disconnect(); } catch { /* already disconnected */ }
+    try { entry.source.stop(); } catch { /* ok */ }
+    try { entry.gainNode.disconnect(); } catch { /* ok */ }
   }, FADE_TIME * 1000 + 10);
 }
 
 export function setSoundVolume(id: string, volume: number): void {
   const entry = activeSounds.get(id);
   if (!entry) return;
-  const ctx = getAudioContext();
+  const ctx = ensureAudioContext();
   entry.gainNode.gain.cancelScheduledValues(ctx.currentTime);
   entry.gainNode.gain.setTargetAtTime(volume, ctx.currentTime, 0.02);
 }
 
 export function setMasterVolume(value: number): void {
   const gain = getMasterGain();
-  const ctx = getAudioContext();
+  const ctx = ensureAudioContext();
   gain.gain.cancelScheduledValues(ctx.currentTime);
   gain.gain.setTargetAtTime(value, ctx.currentTime, 0.03);
 }
