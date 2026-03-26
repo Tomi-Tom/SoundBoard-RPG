@@ -1,28 +1,30 @@
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import './App.css';
 import { useAudioEngine } from './hooks/useAudioEngine';
-import { roomMap } from './data/rooms';
+import { rooms, roomMap } from './data/rooms';
 import { soundMap } from './data/sounds';
-import DungeonMap from './components/DungeonMap';
-import { RoomInterior } from './components/RoomInterior';
+import RoomTabs from './components/RoomTabs';
+import SoundButton from './components/SoundButton';
 import EffectsBar from './components/EffectsBar';
 import MasterControls from './components/MasterControls';
-import type { ViewState } from './types';
-
-const ZOOM_DURATION = 500;
-const FADE_DURATION = 200;
 
 function App() {
-  const [view, setView] = useState<ViewState>('map');
-  const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
-  const [zoomingTo, setZoomingTo] = useState<string | null>(null);
+  const [activeRoomId, setActiveRoomId] = useState(rooms[0].id);
 
   const {
     activeSounds, loadStates, masterVolume, activeCount,
     loadRoomSounds, toggleSound, changeVolume, changeMasterVolume, stopAll,
   } = useAudioEngine();
 
-  // Count active sounds per room for map indicators
+  const activeRoom = roomMap.get(activeRoomId)!;
+
+  // Load sounds when switching rooms
+  useEffect(() => {
+    const soundIds = activeRoom.objects.map(o => o.soundId);
+    loadRoomSounds(soundIds);
+  }, [activeRoomId, activeRoom.objects, loadRoomSounds]);
+
+  // Count active sounds per room
   const activeSoundsByRoom = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const soundId of Object.keys(activeSounds)) {
@@ -34,55 +36,29 @@ function App() {
     return counts;
   }, [activeSounds]);
 
-  // Zoom into room
-  const handleRoomClick = useCallback((roomId: string) => {
-    if (view !== 'map') return;
-    setZoomingTo(roomId);
-    setView('transitioning');
-    setTimeout(() => {
-      setActiveRoomId(roomId);
-      setView('room');
-      setZoomingTo(null);
-    }, ZOOM_DURATION + FADE_DURATION);
-  }, [view]);
-
-  // Zoom back to map
-  const handleBackToMap = useCallback(() => {
-    setView('transitioning');
-    setTimeout(() => {
-      setActiveRoomId(null);
-      setView('map');
-    }, FADE_DURATION);
-  }, []);
-
-  // Timer end: play magic FX
   const handleTimerEnd = useCallback(() => {
     toggleSound('fx-magic');
   }, [toggleSound]);
 
-  // Global Escape key: back to map or stop all
+  // Escape to stop all
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
-      if (e.key === 'Escape') {
-        if (view === 'room') {
-          handleBackToMap();
-        } else if (view === 'map') {
-          stopAll();
-        }
-      }
+      if (e.key === 'Escape') stopAll();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [view, handleBackToMap, stopAll]);
-
-  const activeRoom = activeRoomId ? roomMap.get(activeRoomId) : null;
+  }, [stopAll]);
 
   return (
-    <div className="app dungeon-app">
+    <div className="app">
+      {/* Header */}
       <header className="app-header">
-        <h1 className="app-title">SoundBoard RPG</h1>
+        <h1 className="app-title">
+          <span className="title-icon">🎲</span>
+          SoundBoard RPG
+        </h1>
         <MasterControls
           masterVolume={masterVolume}
           activeCount={activeCount}
@@ -92,29 +68,42 @@ function App() {
         />
       </header>
 
-      <main className="dungeon-main">
-        {/* Map always mounted but hidden when in room view (for zoom-out animation) */}
-        <div className={`map-wrapper ${view === 'room' ? 'map-hidden' : ''}`}>
-          <DungeonMap
-            activeSoundsByRoom={activeSoundsByRoom}
-            onRoomClick={handleRoomClick}
-            zoomingTo={zoomingTo}
-          />
+      {/* Room tabs */}
+      <RoomTabs
+        activeRoomId={activeRoomId}
+        activeSoundsByRoom={activeSoundsByRoom}
+        onSelectRoom={setActiveRoomId}
+      />
+
+      {/* Sound grid for selected room */}
+      <main className="sound-panel" style={{ '--room-color': activeRoom.color } as React.CSSProperties}>
+        <div className="sound-panel-header">
+          <span className="panel-icon">{activeRoom.icon}</span>
+          <h2 className="panel-title">{activeRoom.name}</h2>
+          <span className="panel-count">
+            {activeRoom.objects.filter(o => soundMap.get(o.soundId)?.type === 'loop').length} loops
+            {' · '}
+            {activeRoom.objects.filter(o => soundMap.get(o.soundId)?.type === 'oneshot').length} effects
+          </span>
         </div>
 
-        {(view === 'room' || (view === 'transitioning' && activeRoomId)) && activeRoom && (
-          <RoomInterior
-            room={activeRoom}
-            activeSounds={activeSounds}
-            loadStates={loadStates}
-            onToggleSound={toggleSound}
-            onVolumeChange={changeVolume}
-            onBack={handleBackToMap}
-            onLoadSounds={loadRoomSounds}
-          />
-        )}
+        <div className="sound-grid">
+          {activeRoom.objects.map((obj) => (
+            <SoundButton
+              key={obj.id}
+              object={obj}
+              isActive={!!activeSounds[obj.soundId]}
+              volume={activeSounds[obj.soundId]?.volume ?? 0.7}
+              loadState={loadStates[obj.soundId] ?? 'idle'}
+              roomColor={activeRoom.color}
+              onToggle={toggleSound}
+              onVolumeChange={changeVolume}
+            />
+          ))}
+        </div>
       </main>
 
+      {/* Effects bar */}
       <EffectsBar
         activeSounds={activeSounds}
         loadStates={loadStates}
