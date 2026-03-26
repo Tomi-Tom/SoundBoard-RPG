@@ -22,18 +22,18 @@ export interface RoomDefinition {
   objects: RoomObject[];
 }
 
-export interface SoundCatalogEntry {
-  id: string;
-  filePath: string;
-  type: 'loop' | 'oneshot';
-  roomId?: string;
-  reverb: boolean;
-  placeholder?: boolean;
+export type PlayMode = 'loop' | 'oneshot';
+
+export interface SoundHandle {
+  stop: () => void;
 }
 
-export type SoundLoadState = 'idle' | 'loading' | 'ready' | 'error';
-
-export type ViewState = 'map' | 'room' | 'transitioning';
+export interface SoundDefinition {
+  id: string;
+  name: string;
+  playMode: PlayMode;
+  synthesize: (ctx: AudioContext, destination: AudioNode) => SoundHandle;
+}
 
 export interface ActiveSound {
   volume: number;

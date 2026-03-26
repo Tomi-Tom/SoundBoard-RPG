@@ -1,12 +1,8 @@
-import { useEffect } from 'react';
-import type { SoundLoadState } from '../types';
-import { getEffectsBarSounds } from '../data/sounds';
+import { sounds } from '../data/sounds';
 
 interface EffectsBarProps {
   activeSounds: Record<string, { volume: number }>;
-  loadStates: Record<string, SoundLoadState>;
   onToggleSound: (soundId: string) => void;
-  onLoadSounds: (soundIds: string[]) => void;
 }
 
 const FX_ICONS: Record<string, string> = {
@@ -27,38 +23,23 @@ const FX_NAMES: Record<string, string> = {
   'fx-thunder': 'Tonnerre',
 };
 
-const fxSounds = getEffectsBarSounds();
-const fxSoundIds = fxSounds.map(s => s.id);
+// FX sounds are those with id starting with 'fx-'
+const fxSounds = sounds.filter(s => s.id.startsWith('fx-'));
 
-export default function EffectsBar({
-  activeSounds,
-  loadStates,
-  onToggleSound,
-  onLoadSounds,
-}: EffectsBarProps) {
-  useEffect(() => {
-    onLoadSounds(fxSoundIds);
-  }, [onLoadSounds]);
-
+export default function EffectsBar({ activeSounds, onToggleSound }: EffectsBarProps) {
   return (
     <div role="toolbar" aria-label="Quick effects" className="effects-bar">
-      {fxSounds.map(sound => {
-        const isActive = sound.id in activeSounds;
-        const loadState = loadStates[sound.id] ?? 'idle';
-        const isError = loadState === 'error';
-        const isLoading = loadState === 'loading';
-
+      {fxSounds.map(fx => {
+        const isActive = fx.id in activeSounds;
         return (
           <button
-            key={sound.id}
-            className={`fx-btn${isActive ? ' fx-active' : ''}${isError ? ' fx-error' : ''}`}
-            onClick={() => onToggleSound(sound.id)}
-            disabled={isLoading}
-            aria-pressed={isActive}
-            aria-label={FX_NAMES[sound.id] ?? sound.id}
+            key={fx.id}
+            className={`fx-btn ${isActive ? 'fx-active' : ''}`}
+            onClick={() => onToggleSound(fx.id)}
+            aria-label={`${FX_NAMES[fx.id] ?? fx.id}${isActive ? ' (playing)' : ''}`}
           >
-            <span aria-hidden="true">{FX_ICONS[sound.id]}</span>
-            <span>{FX_NAMES[sound.id] ?? sound.id}</span>
+            <span className="fx-icon">{FX_ICONS[fx.id] ?? '🔊'}</span>
+            <span className="fx-name">{FX_NAMES[fx.id] ?? fx.id}</span>
           </button>
         );
       })}

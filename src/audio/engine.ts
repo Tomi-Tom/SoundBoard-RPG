@@ -1,248 +1,138 @@
-import { soundMap } from '../data/sounds';
-import type { SoundLoadState } from '../types';
+import type { SoundHandle } from '../types';
 
 let audioContext: AudioContext | null = null;
 let masterGain: GainNode | null = null;
-let reverbNode: ConvolverNode | null = null;
 
-// Store raw ArrayBuffers — decode lazily when AudioContext is available via user gesture
-const rawBufferCache = new Map<string, ArrayBuffer>();
-const decodedBufferCache = new Map<string, AudioBuffer>();
-const loadStates = new Map<string, SoundLoadState>();
-const activeSounds = new Map<string, { source: AudioBufferSourceNode; gainNode: GainNode }>();
-
-const FADE_TIME = 0.05;
-const LOAD_TIMEOUT = 10000;
-
-// ─── Listener system ─────────────────────────────────────────────────────────
-
-type LoadStateListener = (id: string, state: SoundLoadState) => void;
-const listeners = new Set<LoadStateListener>();
-
-export function onLoadStateChange(fn: LoadStateListener): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
-function setLoadState(id: string, state: SoundLoadState): void {
-  loadStates.set(id, state);
-  for (const fn of listeners) {
-    fn(id, state);
-  }
-}
-
-// ─── Audio context + routing (created on first user interaction) ─────────────
-
-function ensureAudioContext(): AudioContext {
+export function getAudioContext(): AudioContext {
   if (!audioContext) {
     audioContext = new AudioContext();
+  }
+  if (audioContext.state === 'suspended') {
+    audioContext.resume();
   }
   return audioContext;
 }
 
-async function resumeContext(): Promise<void> {
-  const ctx = ensureAudioContext();
-  if (ctx.state === 'suspended') {
-    await ctx.resume();
-  }
-}
-
-function createReverbIR(ctx: AudioContext): AudioBuffer {
-  const duration = 1.5;
-  const sampleRate = ctx.sampleRate;
-  const length = Math.floor(sampleRate * duration);
-  const buffer = ctx.createBuffer(2, length, sampleRate);
-  const left = buffer.getChannelData(0);
-  const right = buffer.getChannelData(1);
-  for (let i = 0; i < length; i++) {
-    const t = i / sampleRate;
-    const env = Math.exp(-t / 0.5);
-    left[i] = (Math.random() * 2 - 1) * env;
-    right[i] = (Math.random() * 2 - 1) * env;
-  }
-  return buffer;
-}
-
-function getMasterGain(): GainNode {
-  const ctx = ensureAudioContext();
+export function getMasterGain(): GainNode {
+  const ctx = getAudioContext();
   if (!masterGain) {
     masterGain = ctx.createGain();
-    masterGain.gain.value = 0.8;
     masterGain.connect(ctx.destination);
-
-    reverbNode = ctx.createConvolver();
-    reverbNode.buffer = createReverbIR(ctx);
-    reverbNode.connect(ctx.destination);
   }
   return masterGain;
 }
 
-// ─── Loading (fetch only — no AudioContext needed) ──────────────────────────
-
-async function fetchSound(id: string): Promise<void> {
-  const entry = soundMap.get(id);
-  if (!entry) {
-    setLoadState(id, 'error');
-    return;
-  }
-
-  if (rawBufferCache.has(id) || decodedBufferCache.has(id)) {
-    setLoadState(id, 'ready');
-    return;
-  }
-
-  const current = loadStates.get(id);
-  if (current === 'loading' || current === 'ready') {
-    return;
-  }
-
-  setLoadState(id, 'loading');
-
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), LOAD_TIMEOUT);
-
-  try {
-    const response = await fetch(`/${entry.filePath}`, { signal: controller.signal });
-    clearTimeout(timeoutId);
-
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-
-    const arrayBuffer = await response.arrayBuffer();
-    rawBufferCache.set(id, arrayBuffer);
-    setLoadState(id, 'ready');
-  } catch (err) {
-    clearTimeout(timeoutId);
-    console.warn(`[AudioEngine] Failed to fetch "${id}":`, err);
-    setLoadState(id, 'error');
-  }
+export function setMasterVolume(value: number): void {
+  const gain = getMasterGain();
+  const ctx = getAudioContext();
+  gain.gain.cancelScheduledValues(ctx.currentTime);
+  gain.gain.setTargetAtTime(value, ctx.currentTime, 0.03);
 }
 
-export async function loadSounds(ids: string[]): Promise<void> {
-  await Promise.allSettled(ids.map(id => fetchSound(id)));
+// ─── Noise utilities ────────────────────────────────────────────────────────
+
+export function createNoiseBuffer(ctx: AudioContext, duration: number): AudioBuffer {
+  const length = ctx.sampleRate * duration;
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i++) data[i] = Math.random() * 2 - 1;
+  return buffer;
 }
 
-// Decode a raw buffer on demand (requires AudioContext from user gesture)
-async function getDecodedBuffer(id: string): Promise<AudioBuffer | null> {
-  if (decodedBufferCache.has(id)) {
-    return decodedBufferCache.get(id)!;
+export function createPinkNoiseBuffer(ctx: AudioContext, duration: number): AudioBuffer {
+  const length = ctx.sampleRate * duration;
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    b0 = 0.99886 * b0 + white * 0.0555179;
+    b1 = 0.99332 * b1 + white * 0.0750759;
+    b2 = 0.96900 * b2 + white * 0.1538520;
+    b3 = 0.86650 * b3 + white * 0.3104856;
+    b4 = 0.55000 * b4 + white * 0.5329522;
+    b5 = -0.7616 * b5 - white * 0.0168980;
+    data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+    b6 = white * 0.115926;
   }
-
-  const raw = rawBufferCache.get(id);
-  if (!raw) {
-    return null;
-  }
-
-  try {
-    const ctx = ensureAudioContext();
-    // Must clone the ArrayBuffer because decodeAudioData detaches it
-    const clone = raw.slice(0);
-    const decoded = await ctx.decodeAudioData(clone);
-    decodedBufferCache.set(id, decoded);
-    return decoded;
-  } catch (err) {
-    console.warn(`[AudioEngine] Failed to decode "${id}":`, err);
-    setLoadState(id, 'error');
-    return null;
-  }
+  return buffer;
 }
 
-// ─── Playback ─────────────────────────────────────────────────────────────────
+export function createBrownNoiseBuffer(ctx: AudioContext, duration: number): AudioBuffer {
+  const length = ctx.sampleRate * duration;
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < length; i++) {
+    const white = Math.random() * 2 - 1;
+    last = (last + 0.02 * white) / 1.02;
+    data[i] = last * 3.5;
+  }
+  return buffer;
+}
 
-export async function startSound(id: string, volume: number): Promise<void> {
+function makeNoiseSource(ctx: AudioContext, type: 'white' | 'pink' | 'brown', dur = 2): AudioBufferSourceNode {
+  const fn = type === 'brown' ? createBrownNoiseBuffer : type === 'pink' ? createPinkNoiseBuffer : createNoiseBuffer;
+  const src = ctx.createBufferSource();
+  src.buffer = fn(ctx, dur);
+  src.loop = true;
+  return src;
+}
+
+// ─── Active sounds tracking ─────────────────────────────────────────────────
+
+const activeSounds = new Map<string, { handle: SoundHandle; gainNode: GainNode }>();
+const FADE = 0.05;
+
+export function startSound(
+  id: string,
+  synthesize: (ctx: AudioContext, dest: AudioNode) => SoundHandle,
+  volume: number,
+): void {
   stopSound(id);
-
-  // Resume AudioContext (must be in user gesture call stack)
-  await resumeContext();
-
-  const buffer = await getDecodedBuffer(id);
-  if (!buffer) {
-    console.warn(`[AudioEngine] No buffer for "${id}"`);
-    return;
-  }
-
-  const entry = soundMap.get(id);
-  if (!entry) return;
-
-  const ctx = ensureAudioContext();
-  const master = getMasterGain();
-
+  const ctx = getAudioContext();
   const gainNode = ctx.createGain();
   gainNode.gain.setValueAtTime(0, ctx.currentTime);
-  gainNode.gain.linearRampToValueAtTime(volume, ctx.currentTime + FADE_TIME);
-
-  gainNode.connect(master);
-
-  if (entry.reverb && reverbNode) {
-    const wetGain = ctx.createGain();
-    wetGain.gain.value = 0.15;
-    gainNode.connect(wetGain);
-    wetGain.connect(reverbNode);
-  }
-
-  const source = ctx.createBufferSource();
-  source.buffer = buffer;
-  source.loop = entry.type === 'loop';
-  source.connect(gainNode);
-
-  if (entry.type === 'oneshot') {
-    source.onended = () => {
-      activeSounds.delete(id);
-      try { gainNode.disconnect(); } catch { /* ok */ }
-    };
-  }
-
-  source.start();
-  activeSounds.set(id, { source, gainNode });
+  gainNode.gain.linearRampToValueAtTime(volume, ctx.currentTime + FADE);
+  gainNode.connect(getMasterGain());
+  const handle = synthesize(ctx, gainNode);
+  activeSounds.set(id, { handle, gainNode });
 }
 
 export function stopSound(id: string): void {
   const entry = activeSounds.get(id);
   if (!entry) return;
-
-  activeSounds.delete(id);
-
   try {
-    const ctx = ensureAudioContext();
+    const ctx = getAudioContext();
     entry.gainNode.gain.cancelScheduledValues(ctx.currentTime);
     entry.gainNode.gain.setValueAtTime(entry.gainNode.gain.value, ctx.currentTime);
-    entry.gainNode.gain.linearRampToValueAtTime(0, ctx.currentTime + FADE_TIME);
+    entry.gainNode.gain.linearRampToValueAtTime(0, ctx.currentTime + FADE);
+    setTimeout(() => {
+      try { entry.handle.stop(); } catch { /* ok */ }
+      try { entry.gainNode.disconnect(); } catch { /* ok */ }
+    }, FADE * 1000 + 10);
   } catch {
-    // context may have been closed
-  }
-
-  setTimeout(() => {
-    try { entry.source.stop(); } catch { /* ok */ }
+    try { entry.handle.stop(); } catch { /* ok */ }
     try { entry.gainNode.disconnect(); } catch { /* ok */ }
-  }, FADE_TIME * 1000 + 10);
+  }
+  activeSounds.delete(id);
 }
 
 export function setSoundVolume(id: string, volume: number): void {
   const entry = activeSounds.get(id);
   if (!entry) return;
-  const ctx = ensureAudioContext();
+  const ctx = getAudioContext();
   entry.gainNode.gain.cancelScheduledValues(ctx.currentTime);
   entry.gainNode.gain.setTargetAtTime(volume, ctx.currentTime, 0.02);
-}
-
-export function setMasterVolume(value: number): void {
-  const gain = getMasterGain();
-  const ctx = ensureAudioContext();
-  gain.gain.cancelScheduledValues(ctx.currentTime);
-  gain.gain.setTargetAtTime(value, ctx.currentTime, 0.03);
-}
-
-export function stopAllSounds(): void {
-  for (const id of Array.from(activeSounds.keys())) {
-    stopSound(id);
-  }
 }
 
 export function isSoundActive(id: string): boolean {
   return activeSounds.has(id);
 }
 
-export function getLoadState(id: string): SoundLoadState {
-  return loadStates.get(id) ?? 'idle';
+export function stopAllSounds(): void {
+  for (const id of Array.from(activeSounds.keys())) stopSound(id);
 }
+
+// ─── Re-export noise source helper for synth functions ──────────────────────
+export { makeNoiseSource };

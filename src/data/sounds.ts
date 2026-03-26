@@ -1,81 +1,623 @@
-import type { SoundCatalogEntry } from '../types';
+import type { SoundDefinition, SoundHandle } from '../types';
+import { makeNoiseSource, createPinkNoiseBuffer, createBrownNoiseBuffer, createNoiseBuffer } from '../audio/engine';
 
-export const sounds: SoundCatalogEntry[] = [
-  // === TAVERN ===
-  { id: 'tavern-fire', filePath: 'audio/tavern/fire.mp3', type: 'loop', roomId: 'tavern', reverb: true },
-  { id: 'tavern-music', filePath: 'audio/tavern/music.mp3', type: 'loop', roomId: 'tavern', reverb: true },
-  { id: 'tavern-crowd', filePath: 'audio/tavern/crowd.mp3', type: 'loop', roomId: 'tavern', reverb: true },
-  { id: 'tavern-glasses', filePath: 'audio/tavern/glasses.mp3', type: 'loop', roomId: 'tavern', reverb: true },
-  { id: 'tavern-door', filePath: 'audio/tavern/door.mp3', type: 'oneshot', roomId: 'tavern', reverb: false },
+// ─── Helper: schedule random repeating events ──────────────────────────────
 
-  // === DUNGEON ===
-  { id: 'dungeon-drips', filePath: 'audio/dungeon/drips.mp3', type: 'loop', roomId: 'dungeon', reverb: true },
-  { id: 'dungeon-rumble', filePath: 'audio/dungeon/rumble.mp3', type: 'loop', roomId: 'dungeon', reverb: true },
-  { id: 'dungeon-torches', filePath: 'audio/dungeon/torches.mp3', type: 'loop', roomId: 'dungeon', reverb: true },
-  { id: 'dungeon-chains', filePath: 'audio/dungeon/chains.mp3', type: 'oneshot', roomId: 'dungeon', reverb: false },
-  { id: 'dungeon-rat', filePath: 'audio/dungeon/rat.mp3', type: 'oneshot', roomId: 'dungeon', reverb: false },
+function scheduleEvents(
+  ctx: AudioContext,
+  dest: AudioNode,
+  intervalMs: [number, number],
+  createEvent: (ctx: AudioContext, dest: AudioNode) => void,
+): ReturnType<typeof setInterval> {
+  const [min, max] = intervalMs;
+  const fire = () => {
+    createEvent(ctx, dest);
+  };
+  fire();
+  return setInterval(fire, min + Math.random() * (max - min));
+}
 
-  // === FOREST ===
-  { id: 'forest-wind', filePath: 'audio/forest/wind.mp3', type: 'loop', roomId: 'forest', reverb: false },
-  { id: 'forest-birds', filePath: 'audio/forest/birds.mp3', type: 'loop', roomId: 'forest', reverb: false },
-  { id: 'forest-stream', filePath: 'audio/forest/stream.mp3', type: 'loop', roomId: 'forest', reverb: false },
-  { id: 'forest-campfire', filePath: 'audio/forest/campfire.mp3', type: 'loop', roomId: 'forest', reverb: false },
-  { id: 'forest-branch', filePath: 'audio/forest/branch.mp3', type: 'oneshot', roomId: 'forest', reverb: false },
-  { id: 'forest-wolf', filePath: 'audio/forest/wolf.mp3', type: 'oneshot', roomId: 'forest', reverb: false },
+// ─── TAVERN ─────────────────────────────────────────────────────────────────
 
-  // === ARENA ===
-  { id: 'arena-crowd', filePath: 'audio/arena/crowd.mp3', type: 'loop', roomId: 'arena', reverb: true },
-  { id: 'arena-epic', filePath: 'audio/arena/epic.mp3', type: 'loop', roomId: 'arena', reverb: true },
-  { id: 'arena-torches', filePath: 'audio/arena/torches.mp3', type: 'loop', roomId: 'arena', reverb: true },
-  { id: 'arena-sword', filePath: 'audio/arena/sword.mp3', type: 'oneshot', roomId: 'arena', reverb: false },
-  { id: 'arena-shield', filePath: 'audio/arena/shield.mp3', type: 'oneshot', roomId: 'arena', reverb: false },
-  { id: 'arena-arrow', filePath: 'audio/arena/arrow.mp3', type: 'oneshot', roomId: 'arena', reverb: false },
+function synthFire(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const noise = ctx.createBufferSource();
+  noise.buffer = createBrownNoiseBuffer(ctx, 2);
+  noise.loop = true;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass'; bp.frequency.value = 800; bp.Q.value = 0.8;
+  const gain = ctx.createGain(); gain.gain.value = 0.3;
+  noise.connect(bp).connect(gain).connect(dest);
+  noise.start();
 
-  // === PORT ===
-  { id: 'port-waves', filePath: 'audio/port/waves.mp3', type: 'loop', roomId: 'port', reverb: false },
-  { id: 'port-wind', filePath: 'audio/port/wind.mp3', type: 'loop', roomId: 'port', reverb: false },
-  { id: 'port-seagulls', filePath: 'audio/port/seagulls.mp3', type: 'loop', roomId: 'port', reverb: false },
-  { id: 'port-bell', filePath: 'audio/port/bell.mp3', type: 'oneshot', roomId: 'port', reverb: false },
-  { id: 'port-foghorn', filePath: 'audio/port/foghorn.mp3', type: 'oneshot', roomId: 'port', reverb: false },
+  const crackle = setInterval(() => {
+    const o = ctx.createOscillator();
+    o.frequency.value = 2000 + Math.random() * 3000;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.08 * Math.random(), ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+    o.connect(g).connect(dest);
+    o.start(); o.stop(ctx.currentTime + 0.05);
+  }, 50 + Math.random() * 100);
 
-  // === FORGE ===
-  { id: 'forge-furnace', filePath: 'audio/forge/furnace.mp3', type: 'loop', roomId: 'forge', reverb: true },
-  { id: 'forge-bellows', filePath: 'audio/forge/bellows.mp3', type: 'loop', roomId: 'forge', reverb: true },
-  { id: 'forge-anvil', filePath: 'audio/forge/anvil.mp3', type: 'loop', roomId: 'forge', reverb: true },
-  { id: 'forge-quench', filePath: 'audio/forge/quench.mp3', type: 'oneshot', roomId: 'forge', reverb: false },
-  { id: 'forge-clang', filePath: 'audio/forge/clang.mp3', type: 'oneshot', roomId: 'forge', reverb: false },
+  return { stop: () => { noise.stop(); clearInterval(crackle); } };
+}
 
-  // === TEMPLE ===
-  { id: 'temple-choir', filePath: 'audio/temple/choir.mp3', type: 'loop', roomId: 'temple', reverb: true },
-  { id: 'temple-echo', filePath: 'audio/temple/echo.mp3', type: 'loop', roomId: 'temple', reverb: true },
-  { id: 'temple-wind', filePath: 'audio/temple/wind.mp3', type: 'loop', roomId: 'temple', reverb: true },
-  { id: 'temple-bell', filePath: 'audio/temple/bell.mp3', type: 'oneshot', roomId: 'temple', reverb: false },
-  { id: 'temple-magic', filePath: 'audio/temple/magic.mp3', type: 'oneshot', roomId: 'temple', reverb: false },
-  { id: 'temple-gong', filePath: 'audio/temple/gong.mp3', type: 'oneshot', roomId: 'temple', reverb: false },
+function synthTavernMusic(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const notes = [262, 294, 330, 349, 392, 440, 494, 523];
+  const gain = ctx.createGain(); gain.gain.value = 0.12;
+  gain.connect(dest);
+  let running = true;
+  const play = () => {
+    if (!running) return;
+    const freq = notes[Math.floor(Math.random() * notes.length)];
+    const o = ctx.createOscillator();
+    o.type = 'triangle';
+    o.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.15, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+    o.connect(g).connect(gain);
+    o.start(); o.stop(ctx.currentTime + 0.4);
+    setTimeout(play, 200 + Math.random() * 300);
+  };
+  play();
+  return { stop: () => { running = false; } };
+}
 
-  // === CRYPT ===
-  { id: 'crypt-whispers', filePath: 'audio/crypt/whispers.mp3', type: 'loop', roomId: 'crypt', reverb: true },
-  { id: 'crypt-wind', filePath: 'audio/crypt/wind.mp3', type: 'loop', roomId: 'crypt', reverb: true },
-  { id: 'crypt-chains', filePath: 'audio/crypt/chains.mp3', type: 'loop', roomId: 'crypt', reverb: true },
-  { id: 'crypt-stone', filePath: 'audio/crypt/stone.mp3', type: 'oneshot', roomId: 'crypt', reverb: false },
-  { id: 'crypt-creak', filePath: 'audio/crypt/creak.mp3', type: 'oneshot', roomId: 'crypt', reverb: false },
-  { id: 'crypt-scream', filePath: 'audio/crypt/scream.mp3', type: 'oneshot', roomId: 'crypt', reverb: false },
+function synthCrowd(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const noise = ctx.createBufferSource();
+  noise.buffer = createBrownNoiseBuffer(ctx, 3);
+  noise.loop = true;
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass'; bp.frequency.value = 400; bp.Q.value = 0.3;
+  const gain = ctx.createGain(); gain.gain.value = 0.2;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.3;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 0.05;
+  lfo.connect(lfoG).connect(gain.gain);
+  lfo.start();
+  noise.connect(bp).connect(gain).connect(dest);
+  noise.start();
+  return { stop: () => { noise.stop(); lfo.stop(); } };
+}
 
-  // === EFFECTS BAR (global, no room) ===
-  { id: 'fx-sword', filePath: 'audio/fx/sword.mp3', type: 'oneshot', reverb: false },
-  { id: 'fx-arrow', filePath: 'audio/fx/arrow.mp3', type: 'oneshot', reverb: false },
-  { id: 'fx-explosion', filePath: 'audio/fx/explosion.mp3', type: 'oneshot', reverb: false },
-  { id: 'fx-magic', filePath: 'audio/fx/magic.mp3', type: 'oneshot', reverb: false },
-  { id: 'fx-shield', filePath: 'audio/fx/shield.mp3', type: 'oneshot', reverb: false },
-  { id: 'fx-thunder', filePath: 'audio/fx/thunder.mp3', type: 'oneshot', reverb: false },
+function synthGlasses(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const gain = ctx.createGain(); gain.gain.value = 0.08; gain.connect(dest);
+  const iv = setInterval(() => {
+    const freq = 1200 + Math.random() * 2000;
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.06, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+    o.connect(g).connect(gain);
+    o.start(); o.stop(ctx.currentTime + 0.15);
+  }, 800 + Math.random() * 2000);
+  return { stop: () => clearInterval(iv) };
+}
+
+function synthDoor(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 80;
+  o.frequency.exponentialRampToValueAtTime(40, ctx.currentTime + 0.5);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.3, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+  o.connect(g).connect(dest);
+  o.start(); o.stop(ctx.currentTime + 0.5);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+// ─── DUNGEON ────────────────────────────────────────────────────────────────
+
+function synthDrips(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const gain = ctx.createGain(); gain.gain.value = 0.15; gain.connect(dest);
+  const iv = scheduleEvents(ctx, gain, [500, 3000], (c, d) => {
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(1500 + Math.random() * 1500, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(400, c.currentTime + 0.08);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.2, c.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.1);
+    o.connect(g).connect(d);
+    o.start(); o.stop(c.currentTime + 0.1);
+  });
+  return { stop: () => clearInterval(iv) };
+}
+
+function synthRumble(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 45;
+  const g = ctx.createGain(); g.gain.value = 0.15;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.08;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 10;
+  lfo.connect(lfoG).connect(o.frequency);
+  lfo.start();
+  o.connect(g).connect(dest); o.start();
+  return { stop: () => { o.stop(); lfo.stop(); } };
+}
+
+function synthTorchCrackle(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const noise = ctx.createBufferSource();
+  noise.buffer = createPinkNoiseBuffer(ctx, 2); noise.loop = true;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000;
+  const g = ctx.createGain(); g.gain.value = 0.06;
+  noise.connect(hp).connect(g).connect(dest); noise.start();
+  return { stop: () => noise.stop() };
+}
+
+function synthChains(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const g = ctx.createGain(); g.gain.value = 0.2; g.connect(dest);
+  for (let i = 0; i < 4; i++) {
+    const o = ctx.createOscillator(); o.type = 'square';
+    o.frequency.value = 800 + Math.random() * 2000;
+    const eg = ctx.createGain();
+    const t = ctx.currentTime + i * 0.06;
+    eg.gain.setValueAtTime(0.15, t);
+    eg.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    o.connect(eg).connect(g); o.start(t); o.stop(t + 0.1);
+  }
+  return { stop: () => {} };
+}
+
+function synthRat(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(3000, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(1500, ctx.currentTime + 0.15);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.15, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+  o.connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 0.15);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+// ─── FOREST ─────────────────────────────────────────────────────────────────
+
+function synthWind(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'pink');
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500;
+  const g = ctx.createGain(); g.gain.value = 0.2;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.1;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 200;
+  lfo.connect(lfoG).connect(lp.frequency); lfo.start();
+  src.connect(lp).connect(g).connect(dest); src.start();
+  return { stop: () => { src.stop(); lfo.stop(); } };
+}
+
+function synthBirds(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const g = ctx.createGain(); g.gain.value = 0.1; g.connect(dest);
+  const iv = scheduleEvents(ctx, g, [1000, 4000], (c, d) => {
+    const baseF = 2000 + Math.random() * 3000;
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(baseF, c.currentTime);
+    o.frequency.exponentialRampToValueAtTime(baseF * (0.8 + Math.random() * 0.4), c.currentTime + 0.1);
+    const eg = c.createGain();
+    eg.gain.setValueAtTime(0.12, c.currentTime);
+    eg.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.12);
+    o.connect(eg).connect(d); o.start(); o.stop(c.currentTime + 0.12);
+  });
+  return { stop: () => clearInterval(iv) };
+}
+
+function synthStream(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'white');
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2000; bp.Q.value = 0.3;
+  const g = ctx.createGain(); g.gain.value = 0.08;
+  src.connect(bp).connect(g).connect(dest); src.start();
+  return { stop: () => src.stop() };
+}
+
+function synthCampfire(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  return synthFire(ctx, dest); // reuse fire synth
+}
+
+function synthBranch(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const n = ctx.createBufferSource(); n.buffer = createNoiseBuffer(ctx, 0.1);
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 2;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.4, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.1);
+  n.connect(bp).connect(g).connect(dest); n.start();
+  return { stop: () => { try { n.stop(); } catch { /* ok */ } } };
+}
+
+function synthWolf(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 300;
+  o.frequency.linearRampToValueAtTime(500, ctx.currentTime + 0.8);
+  o.frequency.linearRampToValueAtTime(250, ctx.currentTime + 2);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 600;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(0.2, ctx.currentTime + 0.3);
+  g.gain.setValueAtTime(0.2, ctx.currentTime + 1.5);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2.5);
+  o.connect(lp).connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 2.5);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+// ─── ARENA ──────────────────────────────────────────────────────────────────
+
+function synthArenaMusic(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const notes = [196, 220, 262, 294, 330, 392];
+  const g = ctx.createGain(); g.gain.value = 0.1; g.connect(dest);
+  let running = true;
+  const play = () => {
+    if (!running) return;
+    const freq = notes[Math.floor(Math.random() * notes.length)];
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = freq;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1200;
+    const eg = ctx.createGain();
+    eg.gain.setValueAtTime(0.12, ctx.currentTime);
+    eg.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+    o.connect(lp).connect(eg).connect(g); o.start(); o.stop(ctx.currentTime + 0.5);
+    setTimeout(play, 250 + Math.random() * 250);
+  };
+  play();
+  return { stop: () => { running = false; } };
+}
+
+function synthSword(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const n = ctx.createBufferSource(); n.buffer = createNoiseBuffer(ctx, 0.2);
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 3000;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.5, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+  n.connect(hp).connect(g).connect(dest); n.start();
+  return { stop: () => { try { n.stop(); } catch { /* ok */ } } };
+}
+
+function synthShield(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 150;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.4, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+  o.connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 0.3);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+function synthArrow(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const n = ctx.createBufferSource(); n.buffer = createPinkNoiseBuffer(ctx, 0.3);
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2000; bp.Q.value = 3;
+  bp.frequency.exponentialRampToValueAtTime(800, ctx.currentTime + 0.2);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.3, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+  n.connect(bp).connect(g).connect(dest); n.start();
+  return { stop: () => { try { n.stop(); } catch { /* ok */ } } };
+}
+
+// ─── PORT ───────────────────────────────────────────────────────────────────
+
+function synthWaves(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'brown');
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300;
+  const g = ctx.createGain(); g.gain.value = 0.25;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.15;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 0.1;
+  lfo.connect(lfoG).connect(g.gain); lfo.start();
+  src.connect(lp).connect(g).connect(dest); src.start();
+  return { stop: () => { src.stop(); lfo.stop(); } };
+}
+
+function synthSeagulls(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const g = ctx.createGain(); g.gain.value = 0.08; g.connect(dest);
+  const iv = scheduleEvents(ctx, g, [2000, 6000], (c, d) => {
+    const o = c.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(2500, c.currentTime);
+    o.frequency.linearRampToValueAtTime(3500, c.currentTime + 0.1);
+    o.frequency.linearRampToValueAtTime(2000, c.currentTime + 0.3);
+    const eg = c.createGain();
+    eg.gain.setValueAtTime(0.1, c.currentTime);
+    eg.gain.exponentialRampToValueAtTime(0.001, c.currentTime + 0.35);
+    o.connect(eg).connect(d); o.start(); o.stop(c.currentTime + 0.35);
+  });
+  return { stop: () => clearInterval(iv) };
+}
+
+function synthBell(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 800;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.3, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.5);
+  o.connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 1.5);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+function synthFoghorn(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 80;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 200;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(0.3, ctx.currentTime + 0.3);
+  g.gain.setValueAtTime(0.3, ctx.currentTime + 1.5);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2.5);
+  o.connect(lp).connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 2.5);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+// ─── FORGE ──────────────────────────────────────────────────────────────────
+
+function synthFurnace(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'brown');
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400;
+  const g = ctx.createGain(); g.gain.value = 0.25;
+  src.connect(lp).connect(g).connect(dest); src.start();
+  return { stop: () => src.stop() };
+}
+
+function synthBellows(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'pink');
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300;
+  const g = ctx.createGain(); g.gain.value = 0.1;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.5;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 0.08;
+  lfo.connect(lfoG).connect(g.gain); lfo.start();
+  src.connect(lp).connect(g).connect(dest); src.start();
+  return { stop: () => { src.stop(); lfo.stop(); } };
+}
+
+function synthAnvil(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const g = ctx.createGain(); g.gain.value = 0.15; g.connect(dest);
+  const iv = setInterval(() => {
+    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 400 + Math.random() * 600;
+    const eg = ctx.createGain();
+    eg.gain.setValueAtTime(0.3, ctx.currentTime);
+    eg.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
+    o.connect(eg).connect(g); o.start(); o.stop(ctx.currentTime + 0.15);
+  }, 800 + Math.random() * 500);
+  return { stop: () => clearInterval(iv) };
+}
+
+function synthQuench(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const n = ctx.createBufferSource(); n.buffer = createNoiseBuffer(ctx, 1);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4000;
+  lp.frequency.exponentialRampToValueAtTime(500, ctx.currentTime + 0.8);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.3, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.8);
+  n.connect(lp).connect(g).connect(dest); n.start();
+  return { stop: () => { try { n.stop(); } catch { /* ok */ } } };
+}
+
+function synthClang(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 600;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.4, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+  o.connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 0.2);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+// ─── TEMPLE ─────────────────────────────────────────────────────────────────
+
+function synthChoir(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const freqs = [262, 330, 392];
+  const oscs: OscillatorNode[] = [];
+  const masterG = ctx.createGain(); masterG.gain.value = 0.08; masterG.connect(dest);
+  for (const f of freqs) {
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 4 + Math.random();
+    const lfoG = ctx.createGain(); lfoG.gain.value = 2;
+    lfo.connect(lfoG).connect(o.frequency); lfo.start();
+    o.connect(masterG); o.start();
+    oscs.push(o, lfo);
+  }
+  return { stop: () => oscs.forEach(o => { try { o.stop(); } catch { /* ok */ } }) };
+}
+
+function synthEcho(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'brown');
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 200;
+  const g = ctx.createGain(); g.gain.value = 0.06;
+  src.connect(lp).connect(g).connect(dest); src.start();
+  return { stop: () => src.stop() };
+}
+
+function synthMysticalWind(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'pink');
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 800; bp.Q.value = 2;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.05;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 400;
+  lfo.connect(lfoG).connect(bp.frequency); lfo.start();
+  const g = ctx.createGain(); g.gain.value = 0.06;
+  src.connect(bp).connect(g).connect(dest); src.start();
+  return { stop: () => { src.stop(); lfo.stop(); } };
+}
+
+function synthTempleBell(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const freqs = [523, 659, 784];
+  freqs.forEach((f, i) => {
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.15 / (i + 1), ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2);
+    o.connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 2);
+  });
+  return { stop: () => {} };
+}
+
+function synthMagic(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(400, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(2000, ctx.currentTime + 0.3);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.3, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.5);
+  o.connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 0.5);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+function synthGong(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 100;
+  const n = ctx.createBufferSource(); n.buffer = createBrownNoiseBuffer(ctx, 3);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 200;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.4, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 3);
+  o.connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 3);
+  n.connect(lp).connect(g); n.start(); n.stop(ctx.currentTime + 3);
+  return { stop: () => { try { o.stop(); n.stop(); } catch { /* ok */ } } };
+}
+
+// ─── CRYPT ──────────────────────────────────────────────────────────────────
+
+function synthWhispers(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'pink');
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 5;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.2;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 500;
+  lfo.connect(lfoG).connect(bp.frequency); lfo.start();
+  const g = ctx.createGain(); g.gain.value = 0.04;
+  src.connect(bp).connect(g).connect(dest); src.start();
+  return { stop: () => { src.stop(); lfo.stop(); } };
+}
+
+function synthColdWind(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const src = makeNoiseSource(ctx, 'pink');
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1000;
+  const g = ctx.createGain(); g.gain.value = 0.06;
+  const lfo = ctx.createOscillator(); lfo.frequency.value = 0.08;
+  const lfoG = ctx.createGain(); lfoG.gain.value = 0.04;
+  lfo.connect(lfoG).connect(g.gain); lfo.start();
+  src.connect(hp).connect(g).connect(dest); src.start();
+  return { stop: () => { src.stop(); lfo.stop(); } };
+}
+
+function synthCryptChains(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const g = ctx.createGain(); g.gain.value = 0.06; g.connect(dest);
+  const iv = setInterval(() => {
+    for (let i = 0; i < 2; i++) {
+      const o = ctx.createOscillator(); o.type = 'square';
+      o.frequency.value = 1000 + Math.random() * 3000;
+      const eg = ctx.createGain();
+      const t = ctx.currentTime + i * 0.03;
+      eg.gain.setValueAtTime(0.08, t);
+      eg.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      o.connect(eg).connect(g); o.start(t); o.stop(t + 0.06);
+    }
+  }, 2000 + Math.random() * 4000);
+  return { stop: () => clearInterval(iv) };
+}
+
+function synthStoneGrind(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const n = ctx.createBufferSource(); n.buffer = createBrownNoiseBuffer(ctx, 1.5);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 300;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, ctx.currentTime);
+  g.gain.linearRampToValueAtTime(0.3, ctx.currentTime + 0.2);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.5);
+  n.connect(lp).connect(g).connect(dest); n.start();
+  return { stop: () => { try { n.stop(); } catch { /* ok */ } } };
+}
+
+function synthCreak(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 120;
+  o.frequency.exponentialRampToValueAtTime(60, ctx.currentTime + 0.3);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.2, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+  o.connect(lp).connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 0.3);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+function synthScream(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const o = ctx.createOscillator(); o.type = 'sawtooth';
+  o.frequency.setValueAtTime(600, ctx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(1200, ctx.currentTime + 0.2);
+  o.frequency.exponentialRampToValueAtTime(400, ctx.currentTime + 1);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.2, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.2);
+  o.connect(lp).connect(g).connect(dest); o.start(); o.stop(ctx.currentTime + 1.2);
+  return { stop: () => { try { o.stop(); } catch { /* ok */ } } };
+}
+
+// ─── FX BAR (quick combat effects) ─────────────────────────────────────────
+
+function synthExplosion(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const n = ctx.createBufferSource(); n.buffer = createBrownNoiseBuffer(ctx, 1.5);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 400;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.5, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 1.5);
+  n.connect(lp).connect(g).connect(dest); n.start();
+  return { stop: () => { try { n.stop(); } catch { /* ok */ } } };
+}
+
+function synthThunder(ctx: AudioContext, dest: AudioNode): SoundHandle {
+  const n = ctx.createBufferSource(); n.buffer = createBrownNoiseBuffer(ctx, 2);
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(2000, ctx.currentTime);
+  lp.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 1.5);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.5, ctx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 2);
+  n.connect(lp).connect(g).connect(dest); n.start();
+  return { stop: () => { try { n.stop(); } catch { /* ok */ } } };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// SOUND CATALOG
+// ═══════════════════════════════════════════════════════════════════════════
+
+export const sounds: SoundDefinition[] = [
+  // TAVERN
+  { id: 'tavern-fire', name: 'Cheminée', playMode: 'loop', synthesize: synthFire },
+  { id: 'tavern-music', name: 'Barde', playMode: 'loop', synthesize: synthTavernMusic },
+  { id: 'tavern-crowd', name: 'Clients', playMode: 'loop', synthesize: synthCrowd },
+  { id: 'tavern-glasses', name: 'Verres', playMode: 'loop', synthesize: synthGlasses },
+  { id: 'tavern-door', name: 'Porte', playMode: 'oneshot', synthesize: synthDoor },
+  // DUNGEON
+  { id: 'dungeon-drips', name: 'Gouttes', playMode: 'loop', synthesize: synthDrips },
+  { id: 'dungeon-rumble', name: 'Rumble', playMode: 'loop', synthesize: synthRumble },
+  { id: 'dungeon-torches', name: 'Torches', playMode: 'loop', synthesize: synthTorchCrackle },
+  { id: 'dungeon-chains', name: 'Chaînes', playMode: 'oneshot', synthesize: synthChains },
+  { id: 'dungeon-rat', name: 'Rat', playMode: 'oneshot', synthesize: synthRat },
+  // FOREST
+  { id: 'forest-wind', name: 'Vent', playMode: 'loop', synthesize: synthWind },
+  { id: 'forest-birds', name: 'Oiseaux', playMode: 'loop', synthesize: synthBirds },
+  { id: 'forest-stream', name: 'Ruisseau', playMode: 'loop', synthesize: synthStream },
+  { id: 'forest-campfire', name: 'Feu de camp', playMode: 'loop', synthesize: synthCampfire },
+  { id: 'forest-branch', name: 'Branche', playMode: 'oneshot', synthesize: synthBranch },
+  { id: 'forest-wolf', name: 'Loup', playMode: 'oneshot', synthesize: synthWolf },
+  // ARENA
+  { id: 'arena-crowd', name: 'Foule', playMode: 'loop', synthesize: synthCrowd },
+  { id: 'arena-epic', name: 'Musique épique', playMode: 'loop', synthesize: synthArenaMusic },
+  { id: 'arena-torches', name: 'Braseros', playMode: 'loop', synthesize: synthTorchCrackle },
+  { id: 'arena-sword', name: 'Épée', playMode: 'oneshot', synthesize: synthSword },
+  { id: 'arena-shield', name: 'Bouclier', playMode: 'oneshot', synthesize: synthShield },
+  { id: 'arena-arrow', name: 'Flèche', playMode: 'oneshot', synthesize: synthArrow },
+  // PORT
+  { id: 'port-waves', name: 'Vagues', playMode: 'loop', synthesize: synthWaves },
+  { id: 'port-wind', name: 'Vent marin', playMode: 'loop', synthesize: synthWind },
+  { id: 'port-seagulls', name: 'Mouettes', playMode: 'loop', synthesize: synthSeagulls },
+  { id: 'port-bell', name: 'Cloche', playMode: 'oneshot', synthesize: synthBell },
+  { id: 'port-foghorn', name: 'Corne de brume', playMode: 'oneshot', synthesize: synthFoghorn },
+  // FORGE
+  { id: 'forge-furnace', name: 'Fournaise', playMode: 'loop', synthesize: synthFurnace },
+  { id: 'forge-bellows', name: 'Soufflet', playMode: 'loop', synthesize: synthBellows },
+  { id: 'forge-anvil', name: 'Enclume', playMode: 'loop', synthesize: synthAnvil },
+  { id: 'forge-quench', name: 'Trempe', playMode: 'oneshot', synthesize: synthQuench },
+  { id: 'forge-clang', name: 'Métal', playMode: 'oneshot', synthesize: synthClang },
+  // TEMPLE
+  { id: 'temple-choir', name: 'Choeur', playMode: 'loop', synthesize: synthChoir },
+  { id: 'temple-echo', name: 'Voûte', playMode: 'loop', synthesize: synthEcho },
+  { id: 'temple-wind', name: 'Carillons', playMode: 'loop', synthesize: synthMysticalWind },
+  { id: 'temple-bell', name: 'Cloche', playMode: 'oneshot', synthesize: synthTempleBell },
+  { id: 'temple-magic', name: 'Sort', playMode: 'oneshot', synthesize: synthMagic },
+  { id: 'temple-gong', name: 'Gong', playMode: 'oneshot', synthesize: synthGong },
+  // CRYPT
+  { id: 'crypt-whispers', name: 'Murmures', playMode: 'loop', synthesize: synthWhispers },
+  { id: 'crypt-wind', name: 'Vent glacial', playMode: 'loop', synthesize: synthColdWind },
+  { id: 'crypt-chains', name: 'Chaînes', playMode: 'loop', synthesize: synthCryptChains },
+  { id: 'crypt-stone', name: 'Pierre', playMode: 'oneshot', synthesize: synthStoneGrind },
+  { id: 'crypt-creak', name: 'Craquement', playMode: 'oneshot', synthesize: synthCreak },
+  { id: 'crypt-scream', name: 'Cri', playMode: 'oneshot', synthesize: synthScream },
+  // FX BAR
+  { id: 'fx-sword', name: 'Épée', playMode: 'oneshot', synthesize: synthSword },
+  { id: 'fx-arrow', name: 'Flèche', playMode: 'oneshot', synthesize: synthArrow },
+  { id: 'fx-explosion', name: 'Explosion', playMode: 'oneshot', synthesize: synthExplosion },
+  { id: 'fx-magic', name: 'Magie', playMode: 'oneshot', synthesize: synthMagic },
+  { id: 'fx-shield', name: 'Bouclier', playMode: 'oneshot', synthesize: synthShield },
+  { id: 'fx-thunder', name: 'Tonnerre', playMode: 'oneshot', synthesize: synthThunder },
 ];
 
 export const soundMap = new Map(sounds.map(s => [s.id, s]));
-
-export function getSoundsForRoom(roomId: string): SoundCatalogEntry[] {
-  return sounds.filter(s => s.roomId === roomId);
-}
-
-export function getEffectsBarSounds(): SoundCatalogEntry[] {
-  return sounds.filter(s => !s.roomId);
-}
